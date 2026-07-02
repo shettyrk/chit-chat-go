@@ -1,0 +1,30 @@
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Go build outputs
+/bin/
+/gateway
+/user-service
+/chat-service
+/message-service
+/presence-service
+/notification-service
+*.exe
+*.test
+*.out
+coverage.out
+
+# Runtime data
+/uploads/
+/tmp/
+
+# Docker/local tooling
+docker-compose.override.yml

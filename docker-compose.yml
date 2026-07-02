@@ -1,0 +1,133 @@
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-messaging}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${MYSQL_ROOT_PASSWORD:-root}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  nats:
+    image: nats:2.10-alpine
+    command: ["-js", "-m", "8222"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+
+  api-gateway:
+    build:
+      context: .
+      args:
+        SERVICE: gateway
+    environment:
+      JWT_SECRET: ${JWT_SECRET:-change-me-change-me-change-me-change-me}
+      CORS_ALLOWED_ORIGIN_PATTERNS: ${CORS_ALLOWED_ORIGIN_PATTERNS:-http://localhost:*,http://127.0.0.1:*,http://192.168.*:*,http://172.*:*,http://10.*:*}
+      USER_SERVICE_URL: ${USER_SERVICE_URL:-http://user-service:8081}
+      CHAT_SERVICE_URL: ${CHAT_SERVICE_URL:-http://chat-service:8082}
+      MESSAGE_SERVICE_URL: ${MESSAGE_SERVICE_URL:-http://message-service:8083}
+      PRESENCE_SERVICE_URL: ${PRESENCE_SERVICE_URL:-http://presence-service:8084}
+    ports:
+      - "8080:8080"
+    depends_on:
+      - user-service
+      - chat-service
+      - message-service
+      - presence-service
+
+  user-service:
+    build:
+      context: .
+      args:
+        SERVICE: user-service
+    environment:
+      MYSQL_DSN: ${MYSQL_DSN:-root:root@tcp(mysql:3306)/messaging?parseTime=true}
+      REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
+      JWT_SECRET: ${JWT_SECRET:-change-me-change-me-change-me-change-me}
+      CORS_ALLOWED_ORIGIN_PATTERNS: ${CORS_ALLOWED_ORIGIN_PATTERNS:-http://localhost:*,http://127.0.0.1:*,http://192.168.*:*,http://172.*:*,http://10.*:*}
+      PHONE_DEFAULT_COUNTRY_CODE: ${PHONE_DEFAULT_COUNTRY_CODE:-+91}
+      OTP_RETURN_CODE: ${OTP_RETURN_CODE:-true}
+      OTP_TTL_SECONDS: ${OTP_TTL_SECONDS:-300}
+      OTP_RESEND_SECONDS: ${OTP_RESEND_SECONDS:-30}
+      OTP_MAX_ATTEMPTS: ${OTP_MAX_ATTEMPTS:-5}
+    ports:
+      - "8081:8081"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  chat-service:
+    build:
+      context: .
+      args:
+        SERVICE: chat-service
+    environment:
+      MYSQL_DSN: ${MYSQL_DSN:-root:root@tcp(mysql:3306)/messaging?parseTime=true}
+      CORS_ALLOWED_ORIGIN_PATTERNS: ${CORS_ALLOWED_ORIGIN_PATTERNS:-http://localhost:*,http://127.0.0.1:*,http://192.168.*:*,http://172.*:*,http://10.*:*}
+    ports:
+      - "8082:8082"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  message-service:
+    build:
+      context: .
+      args:
+        SERVICE: message-service
+    environment:
+      MYSQL_DSN: ${MYSQL_DSN:-root:root@tcp(mysql:3306)/messaging?parseTime=true}
+      NATS_URL: ${NATS_URL:-nats://nats:4222}
+      MEDIA_DIR: ${MEDIA_DIR:-/app/uploads}
+      CORS_ALLOWED_ORIGIN_PATTERNS: ${CORS_ALLOWED_ORIGIN_PATTERNS:-http://localhost:*,http://127.0.0.1:*,http://192.168.*:*,http://172.*:*,http://10.*:*}
+    ports:
+      - "8083:8083"
+    volumes:
+      - media-uploads:/app/uploads
+    depends_on:
+      mysql:
+        condition: service_healthy
+      nats:
+        condition: service_started
+
+  presence-service:
+    build:
+      context: .
+      args:
+        SERVICE: presence-service
+    environment:
+      REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
+      NATS_URL: ${NATS_URL:-nats://nats:4222}
+      CORS_ALLOWED_ORIGIN_PATTERNS: ${CORS_ALLOWED_ORIGIN_PATTERNS:-http://localhost:*,http://127.0.0.1:*,http://192.168.*:*,http://172.*:*,http://10.*:*}
+    ports:
+      - "8084:8084"
+    depends_on:
+      - redis
+      - nats
+
+  notification-service:
+    build:
+      context: .
+      args:
+        SERVICE: notification-service
+    environment:
+      NATS_URL: ${NATS_URL:-nats://nats:4222}
+    depends_on:
+      - nats
+
+volumes:
+  mysql-data:
+  media-uploads:
